@@ -545,15 +545,9 @@ namespace flutter_inappwebview_plugin
         {
           isLoading_ = false;
 
-          // [FIX2] Show WebView2 only after our intentional content navigation completes —
-          // not on the initial about:blank load that fires before loadData() is ever called.
-          // content_navigation_started_ is set to true in loadData() before NavigateToString.
-          if (content_navigation_started_) {
-            webViewController->put_IsVisible(true);
-            debugLog("[FIX2] NavigationCompleted: put_IsVisible(true) — content is loaded, WebView2 now visible. tick=" + std::to_string(GetTickCount64()));
-          } else {
-            debugLog("[FIX2] NavigationCompleted: skipping put_IsVisible (content_navigation_started_=false, this is the initial about:blank). tick=" + std::to_string(GetTickCount64()));
-          }
+          // [FIX2] DOMContentLoaded normally shows the content first; this covers a
+          // runtime without ICoreWebView2_2, which never sends DOMContentLoaded.
+          showContent("NavigationCompleted");
 
           evaluateJavascript(PLATFORM_READY_JS_SOURCE, ContentWorld::page(), nullptr);
 
@@ -936,6 +930,11 @@ namespace flutter_inappwebview_plugin
         Callback<ICoreWebView2DOMContentLoadedEventHandler>(
           [this](ICoreWebView2* sender, ICoreWebView2DOMContentLoadedEventArgs* args)
           {
+            // [FIX2] Show the content as soon as its HTML is parsed. Waiting for
+            // NavigationCompleted (the page's onload) kept a mail blank until every
+            // image had loaded or failed: ~20 s for one image on a dead server.
+            // Images still loading just fill in where they are.
+            showContent("DOMContentLoaded");
             if (channelDelegate) {
               channelDelegate->onProgressChanged(66);
             }
@@ -1075,12 +1074,29 @@ namespace flutter_inappwebview_plugin
       return;
     }
 
-    // [FIX2] Flag that an intentional content navigation is starting. NavigationCompleted
+    // [FIX2] Flag that an intentional content navigation is starting. showContent()
     // checks this before calling put_IsVisible(true) so the initial about:blank load
     // doesn't make the WebView visible before our content is ready.
     content_navigation_started_ = true;
     debugLog("[FIX2] loadData(): content_navigation_started_=true, calling NavigateToString. tick=" + std::to_string(GetTickCount64()));
     failedLog(webView->NavigateToString(utf8_to_wide(data).c_str()));
+  }
+
+  void InAppWebView::showContent(const char* trigger)
+  {
+    if (!webViewController) {
+      return;
+    }
+    if (!content_navigation_started_) {
+      debugLog(std::string("[FIX2] ") + trigger + ": skipping put_IsVisible (content_navigation_started_=false, this is the initial about:blank). tick=" + std::to_string(GetTickCount64()));
+      return;
+    }
+    BOOL isVisible = FALSE;
+    if (SUCCEEDED(webViewController->get_IsVisible(&isVisible)) && isVisible) {
+      return;
+    }
+    failedLog(webViewController->put_IsVisible(true));
+    debugLog(std::string("[FIX2] ") + trigger + ": put_IsVisible(true), WebView2 now visible. tick=" + std::to_string(GetTickCount64()));
   }
 
   void InAppWebView::reload() const

@@ -196,9 +196,12 @@ namespace flutter_inappwebview_plugin
     std::map<UINT64, std::shared_ptr<NavigationAction>> navigationActions_ = {};
     std::shared_ptr<NavigationAction> lastNavigationAction_;
     bool isLoading_ = false;
-    // [FIX2] Set to true in loadData() before NavigateToString. Lets NavigationCompleted
+    // [FIX2] Set to true in loadData() before NavigateToString. Lets showContent()
     // distinguish our intentional content navigation from the initial about:blank load.
     mutable bool content_navigation_started_ = false;
+    // [FIX2] Makes the WebView visible once our content's HTML is parsed
+    // (DOMContentLoaded, with NavigationCompleted as a fallback).
+    void showContent(const char* trigger);
     std::string pageFrameId_;
     std::map<std::string, std::pair<wil::com_ptr<ICoreWebView2DevToolsProtocolEventReceiver>, EventRegistrationToken>> devToolsProtocolEventListener_ = {};
 
